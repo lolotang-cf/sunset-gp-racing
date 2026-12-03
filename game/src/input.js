@@ -1,0 +1,71 @@
+// Keyboard and mouse: arrows or WASD to drive, Space/Enter/click to confirm,
+// P or Escape to pause, R to restart, M to mute. The same shape serves the live
+// game and the staged screenshot scenes.
+export const ACTION_CONFIRM = 1;
+export const ACTION_PAUSE = 2;
+export const ACTION_RESTART = 4;
+export const ACTION_MUTE = 8;
+
+const KEYS = {
+  ArrowUp: 'up', KeyW: 'up',
+  ArrowDown: 'down', KeyS: 'down',
+  ArrowLeft: 'left', KeyA: 'left',
+  ArrowRight: 'right', KeyD: 'right',
+  Space: 'confirm', Enter: 'confirm',
+  KeyP: 'pause', Escape: 'pause',
+  KeyR: 'restart',
+  KeyM: 'mute',
+};
+
+export function createInput(canvas) {
+  const held = { up: false, down: false, left: false, right: false };
+  let actions = 0;
+  let pointerDown = false;
+
+  function onKey(event) {
+    const name = KEYS[event.code];
+    if (!name) return;
+    if (name === 'confirm' || name === 'pause' || name === 'restart' || name === 'mute') {
+      if (event.type === 'keydown' && !event.repeat) {
+        if (name === 'confirm') actions |= ACTION_CONFIRM;
+        if (name === 'pause') actions |= ACTION_PAUSE;
+        if (name === 'restart') actions |= ACTION_RESTART;
+        if (name === 'mute') actions |= ACTION_MUTE;
+      }
+    } else {
+      held[name] = event.type === 'keydown';
+    }
+    if (name === 'up' || name === 'down' || name === 'left' || name === 'right' || name === 'confirm') {
+      event.preventDefault();
+    }
+  }
+
+  function onPointerDown(event) {
+    pointerDown = true;
+    actions |= ACTION_CONFIRM;
+    event.preventDefault();
+  }
+
+  window.addEventListener('keydown', onKey);
+  window.addEventListener('keyup', onKey);
+  canvas.addEventListener('pointerdown', onPointerDown);
+
+  return {
+    /** { steer: -1..1, throttle: -1 | 0 | 1 } for this frame. */
+    drive() {
+      const steer = (held.right ? 1 : 0) - (held.left ? 1 : 0);
+      const throttle = (held.up ? 1 : 0) - (held.down ? 1 : 0);
+      return { steer, throttle };
+    },
+    takeActions() {
+      const taken = actions;
+      actions = 0;
+      return taken;
+    },
+    get pointerDown() {
+      const was = pointerDown;
+      pointerDown = false;
+      return was;
+    },
+  };
+}
