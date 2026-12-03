@@ -1,17 +1,18 @@
 // Boot and the one loop: input is read every frame, the world advances in fixed
 // 1/60 s steps (several in a slow frame, none in a fast one), and the renderer
-// paints what is there. The game moves between five screens: title, countdown,
-// play, paused and results.
+// paints what is there. The game moves between six screens: title, track select,
+// countdown, play, paused and results.
 //
-// ?seed=N fixes the world. ?shot=start|play|duel|end (with &seed=N) stages that
-// scene instead of running the loop, paints it twice and sets window.__shotReady
-// for a screenshot.
+// ?seed=N fixes the world. ?track=0|1 picks the circuit. ?shot=start|play|duel|end|select
+// (with &seed=N, &track=N) stages that scene instead of running the loop, paints it
+// twice and sets window.__shotReady for a screenshot.
 import { BEST_KEY, LAPS, STEP } from './config.js';
+import { TRACKS } from './tracks.js';
 import { createRandom } from './random.js';
 import { createWorld, EVENT_FINISH, EVENT_GATE, EVENT_LAP } from './world.js';
-import { ACTION_CONFIRM, ACTION_MUTE, ACTION_PAUSE, ACTION_RESTART, createInput } from './input.js';
+import { ACTION_CONFIRM, ACTION_MUTE, ACTION_PAUSE, ACTION_RESTART, ACTION_TRACK1, ACTION_TRACK2, createInput } from './input.js';
 import { createAudio } from './audio.js';
-import { createRenderer, SCREEN_COUNT, SCREEN_OVER, SCREEN_PAUSED, SCREEN_PLAY, SCREEN_TITLE } from './render.js';
+import { createRenderer, SCREEN_COUNT, SCREEN_OVER, SCREEN_PAUSED, SCREEN_PLAY, SCREEN_SELECT, SCREEN_TITLE } from './render.js';
 import { stageShot } from './shots.js';
 
 /** The longest frame the loop catches up on; a longer stall (a hidden tab) is dropped, not replayed. */
@@ -23,11 +24,13 @@ const params = new URLSearchParams(window.location.search);
 const shot = params.get('shot');
 const seedParam = Number.parseInt(params.get('seed') ?? '', 10);
 const seed = Number.isInteger(seedParam) ? seedParam : Math.floor(Math.random() * 4294967296);
+const trackParam = Number.parseInt(params.get('track') ?? '', 10);
+const startTrack = Number.isInteger(trackParam) && trackParam >= 0 && trackParam < TRACKS.length ? trackParam : 0;
 
 const canvas = document.getElementById('game');
 const status = document.getElementById('status');
-const world = createWorld(seed);
-const renderer = createRenderer(canvas, world, seed);
+let world = createWorld(seed, startTrack);
+let renderer = createRenderer(canvas, world, seed);
 const audio = createAudio();
 
 function readBest() {
@@ -59,6 +62,7 @@ function runShot(name) {
       flashUntil: 0,
       hintUntil: 0,
       countdown: staged.countdown,
+      selected: staged.selected ?? 0,
       now: 0,
     }, staged.screen);
     painted += 1;
@@ -80,9 +84,22 @@ function runGame() {
   let flashUntil = 0;
   let hintUntil = 0;
   let nowSec = 0;
+  /** The circuit the world is running on, and the card highlighted on select. */
+  let trackIdx = startTrack;
+  let selected = startTrack;
+  let prevSteer = 0;
 
   function announce(message) {
     status.textContent = message;
+  }
+
+  /** Rebuild the world on the chosen circuit (fresh cars, pads and backdrop). */
+  function setTrack(i) {
+    if (i === trackIdx) return;
+    trackIdx = i;
+    world = createWorld(seed, trackIdx);
+    renderer = createRenderer(canvas, world, seed);
+    syncHook();
   }
 
   function startRace() {
@@ -94,7 +111,7 @@ function runGame() {
     flash = null;
     hintUntil = world.state.time + 7;
     screen = SCREEN_COUNT;
-    announce('Sunset GP. Three, two, one, go.');
+    announce(`${world.trackDef.name}. Three, two, one, go.`);
   }
 
   function finishRace() {
@@ -123,8 +140,30 @@ function runGame() {
       startRace();
       return;
     }
-    if (actions & ACTION_CONFIRM && screen === SCREEN_TITLE) startRace();
-    else if (actions & ACTION_CONFIRM && screen === SCREEN_OVER) startRace();
+    if (actions & ACTION_CONFIRM && screen === SCREEN_TITLE) {
+      screen = SCREEN_SELECT;
+      announce('Choose a circuit.');
+      return;
+    }
+    if (screen === SCREEN_SELECT) {
+      // Arrow keys move the highlight (edge-triggered); 1 / 2 jump straight there.
+      const steer = input.drive().steer;
+      if (steer !== 0 && prevSteer === 0) {
+        selected = (selected + (steer > 0 ? 1 : TRACKS.length - 1)) % TRACKS.length;
+      }
+      prevSteer = steer;
+      if (actions & ACTION_TRACK1) selected = 0;
+      if (actions & ACTION_TRACK2) selected = 1;
+      if (actions & ACTION_PAUSE) {
+        screen = SCREEN_TITLE;
+        announce('Sunset GP. Press Space or click to start.');
+      } else if (actions & ACTION_CONFIRM) {
+        setTrack(selected);
+        startRace();
+      }
+      return;
+    }
+    if (actions & ACTION_CONFIRM && screen === SCREEN_OVER) startRace();
     else if (actions & ACTION_PAUSE && screen === SCREEN_PLAY) {
       screen = SCREEN_PAUSED;
       audio.idle();
@@ -196,6 +235,7 @@ function runGame() {
       flashUntil,
       hintUntil,
       countdown: screen === SCREEN_COUNT ? countShown : null,
+      selected,
       now: nowSec,
     }, screen);
     void player;
@@ -210,9 +250,17 @@ function runGame() {
     }
   });
 
-  announce('Sunset GP. Press Space or click to start.');
   // Handle for automated play-testing (screenshots, input smoke tests).
-  window.__sunsetGP = { world, get screen() { return screen; } };
+  function syncHook() {
+    window.__sunsetGP = {
+      get world() { return world; },
+      get screen() { return screen; },
+      get trackIndex() { return trackIdx; },
+    };
+  }
+
+  announce('Sunset GP. Press Space or click to start.');
+  syncHook();
   requestAnimationFrame(frame);
 }
 

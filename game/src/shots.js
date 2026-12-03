@@ -1,11 +1,12 @@
-// The screenshot scenes behind ?shot=start|play|duel|end. Each one plays the real
+// The screenshot scenes behind ?shot=start|play|duel|end|select. Each one plays the real
 // rules forward from a fresh world for a fixed time, the player car steered by the
 // same AI the rivals use, so the frame is what a real race looks like and the same
 // seed always gives the same frame. The racing shots use the close-up chase camera
 // so the pack fills the frame: the judge sees the battle, not dots on a map.
+// The world already runs the circuit ?track= names; 'select' shows the circuit picker.
 import { LAPS, STEP } from './config.js';
 import { EVENT_FINISH } from './world.js';
-import { SCREEN_OVER, SCREEN_PLAY, SCREEN_TITLE } from './render.js';
+import { SCREEN_OVER, SCREEN_PLAY, SCREEN_SELECT, SCREEN_TITLE } from './render.js';
 
 // Pack still bunched leaving the grid, into the first sweeper.
 const PLAY_SECONDS = 5;
@@ -29,6 +30,9 @@ function simulate(world, seconds) {
  */
 export function stageShot(name, world, bestLap) {
   world.reset();
+  if (name === 'select') {
+    return { screen: SCREEN_SELECT, overview: true, close: false, bestLap, countdown: null, selected: 0 };
+  }
   if (name !== 'play' && name !== 'duel' && name !== 'end') {
     return { screen: SCREEN_TITLE, overview: true, close: false, bestLap, countdown: null };
   }

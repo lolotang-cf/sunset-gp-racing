@@ -1,6 +1,7 @@
-// The Amber Circuit: a closed Catmull-Rom loop cut into samples, with the queries the
+// A circuit: a closed Catmull-Rom loop cut into samples, with the queries the
 // cars and the renderer need — nearest sample, distance along the lap, curvature and gates.
-import { HALF_WIDTH, SAMPLES, TRACK_POINTS } from './config.js';
+// `points` is the track's own control-point loop (see tracks.js).
+import { HALF_WIDTH, SAMPLES } from './config.js';
 
 function catmullRom(p0, p1, p2, p3, t) {
   const t2 = t * t;
@@ -11,7 +12,8 @@ function catmullRom(p0, p1, p2, p3, t) {
   ];
 }
 
-export function createTrack() {
+export function createTrack(points) {
+  const TRACK_POINTS = points;
   const n = TRACK_POINTS.length;
   const raw = [];
   const per = SAMPLES / n;

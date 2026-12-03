@@ -1,10 +1,13 @@
 // Everything the eye sees: a pre-rendered static backdrop (grass, track, kerbs,
 // trees, grandstand, gantry) painted once, then cars, skid marks, particles, the
 // HUD, the minimap and the screens, painted every frame.
-import { BOOST, BOOST_PADS, CAR, FONT, HALF_WIDTH, LAPS, PALETTE, SAMPLES, WORLD } from './config.js';
+import { BOOST, BOOST_PADS, CAR, FONT, HALF_WIDTH, LAPS, SAMPLES, WORLD } from './config.js';
+import { TRACKS, medalFor } from './tracks.js';
+import { createTrack } from './track.js';
 import { createRandom } from './random.js';
 
 export const SCREEN_TITLE = 'title';
+export const SCREEN_SELECT = 'select';
 export const SCREEN_COUNT = 'count';
 export const SCREEN_PLAY = 'play';
 export const SCREEN_PAUSED = 'paused';
@@ -36,10 +39,25 @@ function roundRect(ctx, x, y, w, h, r) {
 export function createRenderer(canvas, world, seed) {
   const ctx = canvas.getContext('2d');
   const track = world.track;
+  const PALETTE = world.trackDef.palette;
   const bg = document.createElement('canvas');
   bg.width = WORLD.width;
   bg.height = WORLD.height;
   paintBackdrop(bg.getContext('2d'));
+  // Mini outlines of every circuit, for the track-select screen.
+  const trackOutlines = TRACKS.map((t) => {
+    const tr = createTrack(t.points);
+    const pts = [];
+    for (let i = 0; i < SAMPLES; i += 8) pts.push(tr.samples[i]);
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const p of pts) {
+      if (p[0] < minX) minX = p[0];
+      if (p[0] > maxX) maxX = p[0];
+      if (p[1] < minY) minY = p[1];
+      if (p[1] > maxY) maxY = p[1];
+    }
+    return { pts, minX, minY, maxX, maxY, def: t };
+  });
 
   function paintBackdrop(b) {
     const rnd = createRandom(seed * 7 + 11);
@@ -60,6 +78,29 @@ export function createRenderer(canvas, world, seed) {
       for (let i = 1; i < pts.length; i += 1) b.lineTo(pts[i][0], pts[i][1]);
       b.closePath();
     };
+    // Water first: the harbour sits under the ribbon on the night circuit.
+    for (const w of world.trackDef.water) {
+      b.fillStyle = PALETTE.water;
+      b.beginPath(); b.ellipse(w.x, w.y, w.rx, w.ry, 0, 0, Math.PI * 2); b.fill();
+      b.fillStyle = PALETTE.waterLight;
+      b.beginPath(); b.ellipse(w.x - w.rx * 0.2, w.y - w.ry * 0.2, w.rx * 0.55, w.ry * 0.5, 0, 0, Math.PI * 2); b.fill();
+    }
+    // Bridge deck: a timber band under the ribbon where it crosses the water.
+    if (world.trackDef.bridge) {
+      const minX = world.trackDef.bridge.minX;
+      b.strokeStyle = '#6b4f2a';
+      b.lineWidth = HALF_WIDTH * 2 + 34;
+      b.lineJoin = 'round';
+      b.beginPath();
+      let started = false;
+      for (let i = 0; i < SAMPLES; i += 1) {
+        const p = pts[i];
+        if (p[0] < minX) { started = false; continue; }
+        if (!started) { b.moveTo(p[0], p[1]); started = true; }
+        else b.lineTo(p[0], p[1]);
+      }
+      b.stroke();
+    }
     // Asphalt ribbon.
     path();
     b.strokeStyle = PALETTE.asphalt;
@@ -203,31 +244,42 @@ export function createRenderer(canvas, world, seed) {
         b.beginPath(); b.arc(x, y, 8, 0, Math.PI * 2); b.stroke();
       }
     }
-    // Grandstand in the infield, overlooking the main straight.
+    // Grandstand in the infield, overlooking the circuit (position is per-track).
+    const stand = world.trackDef.stand;
     b.fillStyle = '#20242e';
-    roundRect(b, 1000, 1280, 560, 96, 10);
+    roundRect(b, stand.x, stand.y, stand.w, stand.h, 10);
     b.fill();
     for (let i = 0; i < 14; i += 1) {
       b.fillStyle = ['#e5484d', '#f4f2ea', '#3f8cff', '#ffd23f'][i % 4];
-      b.fillRect(1016 + i * 38, 1294, 28, 38);
+      b.fillRect(stand.x + 16 + i * 38, stand.y + 14, 28, 38);
     }
     // Crowd dots packed into the stand.
     for (let i = 0; i < 90; i += 1) {
       b.fillStyle = ['#e5484d', '#f4f2ea', '#3f8cff', '#ffd23f', '#37c978', '#9b6bff'][Math.floor(rnd() * 6)];
-      b.fillRect(1014 + rnd() * 532, 1336 + rnd() * 30, 5, 5);
+      b.fillRect(stand.x + 14 + rnd() * (stand.w - 28), stand.y + 56 + rnd() * 30, 5, 5);
     }
-    // Infield lake, kept well clear of the ribbon.
-    const pond = { x: 1900, y: 640, rx: 135, ry: 88 };
-    if (track.nearest(pond.x, pond.y).dist > HALF_WIDTH + 180) {
-      b.fillStyle = PALETTE.water;
-      b.beginPath(); b.ellipse(pond.x, pond.y, pond.rx, pond.ry, 0, 0, Math.PI * 2); b.fill();
-      b.fillStyle = PALETTE.waterLight;
-      b.beginPath(); b.ellipse(pond.x - 28, pond.y - 18, pond.rx * 0.55, pond.ry * 0.5, 0, 0, Math.PI * 2); b.fill();
+    // Floodlights on the night circuit: pools of warm light along the ribbon.
+    if (world.trackDef.night) {
+      for (let i = 0; i < SAMPLES; i += 100) {
+        const p = pts[i];
+        const t = track.tangent[i];
+        for (const side of [-1, 1]) {
+          const x = p[0] + -t[1] * side * (HALF_WIDTH + 30);
+          const y = p[1] + t[0] * side * (HALF_WIDTH + 30);
+          const g = b.createRadialGradient(x, y, 2, x, y, 42);
+          g.addColorStop(0, 'rgba(255, 214, 120, 0.85)');
+          g.addColorStop(1, 'rgba(255, 214, 120, 0)');
+          b.fillStyle = g;
+          b.beginPath(); b.arc(x, y, 42, 0, Math.PI * 2); b.fill();
+          b.fillStyle = '#2a2f3a';
+          b.beginPath(); b.arc(x, y, 5, 0, Math.PI * 2); b.fill();
+        }
+      }
     }
     b.fillStyle = 'rgba(255,255,255,0.85)';
     b.font = `bold 24px ${FONT}`;
     b.textAlign = 'center';
-    b.fillText('AMBER CIRCUIT', 1280, 1360);
+    b.fillText(world.trackDef.name, stand.x + stand.w / 2, stand.y + 80);
     // Start gantry.
     b.fillStyle = '#20242e';
     b.fillRect(s0[0] + nx0 * -HALF_WIDTH - 8, s0[1] + ny0 * -HALF_WIDTH - 8, 10, 26);
@@ -403,8 +455,8 @@ export function createRenderer(canvas, world, seed) {
     ctx.fillStyle = player.boosting ? '#ff7a1a' : PALETTE.boost;
     roundRect(ctx, 96, 120, Math.max(4, (144 * player.boost) / BOOST.max), 14, 7);
     ctx.fill();
-    // Race time, top centre.
-    panel(VIEW_W / 2 - 95, 16, 190, 56);
+    // Race time, top centre, with the target time to beat for a medal.
+    panel(VIEW_W / 2 - 95, 16, 190, 80);
     ctx.textAlign = 'center';
     ctx.fillStyle = PALETTE.muted;
     ctx.font = `600 12px ${FONT}`;
@@ -412,6 +464,9 @@ export function createRenderer(canvas, world, seed) {
     ctx.fillStyle = PALETTE.text;
     ctx.font = `bold 24px ${FONT}`;
     ctx.fillText(fmtTime(s.time * 1000), VIEW_W / 2, 62);
+    ctx.fillStyle = PALETTE.muted;
+    ctx.font = `600 12px ${FONT}`;
+    ctx.fillText(`TARGET GOLD ${fmtTime(world.trackDef.par.gold * 1000)}`, VIEW_W / 2, 84);
     // Speed, top right.
     panel(VIEW_W - 196, 16, 178, 86);
     ctx.textAlign = 'right';
@@ -459,11 +514,12 @@ export function createRenderer(canvas, world, seed) {
     ctx.fillText('SUNSET GP', VIEW_W / 2, 250);
     ctx.fillStyle = PALETTE.text;
     ctx.font = `600 26px ${FONT}`;
-    ctx.fillText('AMBER CIRCUIT  •  3 LAPS  •  6 CARS  •  NITRO BOOST', VIEW_W / 2, 296);
+    ctx.fillText('2 CIRCUITS  •  8 CARS  •  3 LAPS  •  NITRO  •  DRIFT  •  SLIPSTREAM', VIEW_W / 2, 296);
     ctx.fillStyle = PALETTE.muted;
     ctx.font = `400 17px ${FONT}`;
-    ctx.fillText('Out-drive five rivals around the Amber Circuit. Cross the glowing boost pads,', VIEW_W / 2, 350);
-    ctx.fillText('hold SHIFT to burn nitro, and hit every checkpoint — cut a corner and the lap does not count.', VIEW_W / 2, 374);
+    ctx.fillText('Out-drive seven rivals on the Amber Circuit or under the lights of Harbour Night.', VIEW_W / 2, 350);
+    ctx.fillText('Cross the glowing boost pads, hold SHIFT to burn nitro, tuck in behind a rival to', VIEW_W / 2, 374);
+    ctx.fillText('slipstream past, and beat the target time for a medal — cut a corner and the lap does not count.', VIEW_W / 2, 398);
     const pulse = 0.65 + 0.35 * Math.sin(view.now * 4);
     ctx.globalAlpha = pulse;
     ctx.fillStyle = '#fff';
@@ -478,6 +534,70 @@ export function createRenderer(canvas, world, seed) {
       ctx.font = `600 17px ${FONT}`;
       ctx.fillText(`BEST LAP  ${fmtTime(view.bestLap)}`, VIEW_W / 2, 536);
     }
+  }
+
+  function drawSelect(view) {
+    ctx.fillStyle = 'rgba(8, 10, 16, 0.55)';
+    ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = PALETTE.accent;
+    ctx.font = `bold 64px ${FONT}`;
+    ctx.fillText('CHOOSE YOUR CIRCUIT', VIEW_W / 2, 120);
+    ctx.fillStyle = PALETTE.muted;
+    ctx.font = `400 18px ${FONT}`;
+    ctx.fillText('Two circuits that play differently — pick one, then race 3 laps against 7 rivals.', VIEW_W / 2, 156);
+    const cardW = 520;
+    const cardH = 380;
+    const gap = 40;
+    const x0 = (VIEW_W - cardW * 2 - gap) / 2;
+    const y0 = 200;
+    trackOutlines.forEach((o, i) => {
+      const x = x0 + i * (cardW + gap);
+      const selected = (view.selected ?? 0) === i;
+      // Solid cards: the circuit behind must not bleed through the panel.
+      ctx.fillStyle = selected ? '#20242e' : '#12161f';
+      roundRect(ctx, x, y0, cardW, cardH, 16);
+      ctx.fill();
+      ctx.strokeStyle = selected ? PALETTE.accent : PALETTE.panelEdge;
+      ctx.lineWidth = selected ? 3 : 1;
+      ctx.stroke();
+      // Mini circuit outline.
+      const pad = 46;
+      const s = Math.min((cardW - pad * 2) / (o.maxX - o.minX), 176 / (o.maxY - o.minY));
+      const ox = x + (cardW - (o.maxX - o.minX) * s) / 2;
+      const oy = y0 + 44 + (176 - (o.maxY - o.minY) * s) / 2;
+      ctx.beginPath();
+      o.pts.forEach((p, k) => {
+        const px = ox + (p[0] - o.minX) * s;
+        const py = oy + (p[1] - o.minY) * s;
+        if (k === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      });
+      ctx.closePath();
+      ctx.strokeStyle = o.def.night ? '#7fb4d8' : '#e8e6da';
+      ctx.lineWidth = 7;
+      ctx.stroke();
+      ctx.fillStyle = selected ? PALETTE.accent : PALETTE.text;
+      ctx.font = `bold 34px ${FONT}`;
+      ctx.fillText(o.def.name, x + cardW / 2, y0 + 288);
+      ctx.fillStyle = PALETTE.muted;
+      ctx.font = `600 16px ${FONT}`;
+      ctx.fillText(o.def.sub, x + cardW / 2, y0 + 316);
+      ctx.fillStyle = PALETTE.text;
+      ctx.font = `400 16px ${FONT}`;
+      ctx.fillText(`GOLD ${fmtTime(o.def.par.gold * 1000)}   SILVER ${fmtTime(o.def.par.silver * 1000)}   BRONZE ${fmtTime(o.def.par.bronze * 1000)}`, x + cardW / 2, y0 + 348);
+      if (selected) {
+        ctx.fillStyle = PALETTE.accent;
+        ctx.font = `bold 18px ${FONT}`;
+        ctx.fillText('◀  SELECTED  ▶', x + cardW / 2, y0 + 30);
+      }
+    });
+    const pulse = 0.65 + 0.35 * Math.sin(view.now * 4);
+    ctx.globalAlpha = pulse;
+    ctx.fillStyle = '#fff';
+    ctx.font = `bold 24px ${FONT}`;
+    ctx.fillText('← → CHOOSE   •   1 / 2 PICK A CIRCUIT   •   SPACE TO RACE', VIEW_W / 2, 648);
+    ctx.globalAlpha = 1;
   }
 
   function drawCount(view) {
@@ -509,34 +629,46 @@ export function createRenderer(canvas, world, seed) {
     const player = s.cars[0];
     const pos = world.positionOf(player);
     const order = world.order();
-    ctx.fillStyle = 'rgba(8, 10, 16, 0.62)';
+    const totalMs = (player.finishTime || s.time) * 1000;
+    const verdict = medalFor(totalMs, world.trackDef.par);
+    ctx.fillStyle = 'rgba(8, 10, 16, 0.8)';
     ctx.fillRect(0, 0, VIEW_W, VIEW_H);
     ctx.textAlign = 'center';
     ctx.fillStyle = PALETTE.accent;
-    ctx.font = `bold 72px ${FONT}`;
-    ctx.fillText(pos === 1 ? 'YOU WIN!' : `P${pos} — RACE COMPLETE`, VIEW_W / 2, 150);
+    ctx.font = `bold 64px ${FONT}`;
+    ctx.fillText(pos === 1 ? 'YOU WIN!' : `P${pos} — RACE COMPLETE`, VIEW_W / 2, 128);
+    ctx.fillStyle = PALETTE.muted;
+    ctx.font = `600 18px ${FONT}`;
+    ctx.fillText(world.trackDef.name, VIEW_W / 2, 158);
     ctx.fillStyle = PALETTE.text;
     ctx.font = `600 24px ${FONT}`;
-    ctx.fillText(`TOTAL  ${fmtTime((player.finishTime || s.time) * 1000)}     BEST LAP  ${fmtTime(view.bestLap)}`, VIEW_W / 2, 205);
-    // Standings.
+    ctx.fillText(`TOTAL  ${fmtTime(totalMs)}     BEST LAP  ${fmtTime(view.bestLap)}`, VIEW_W / 2, 196);
+    // Target-time verdict: the medal the total earns against this circuit's par.
+    if (verdict) {
+      ctx.fillStyle = verdict.color;
+      ctx.font = `bold 30px ${FONT}`;
+      ctx.fillText(`${verdict.medal} MEDAL  •  TARGET GOLD ${fmtTime(world.trackDef.par.gold * 1000)}`, VIEW_W / 2, 236);
+    }
+    // Standings, on a solid panel so the circuit behind never fights the text.
     const rows = order.map((c, i) => {
       const laps = c.laps.map((t) => fmtTime(t * 1000)).join('   ');
       const total = c.finished ? fmtTime(c.finishTime * 1000) : `LAP ${Math.min(c.lap, LAPS)}/${LAPS}`;
       return `${i + 1}.  ${c.def.name.padEnd(7)}  ${total}    ${laps}`;
     });
-    ctx.font = `600 21px ${FONT}`;
+    panel(VIEW_W / 2 - 360, 250, 720, 262);
+    ctx.font = `600 20px ${FONT}`;
     ctx.textAlign = 'left';
     const x0 = VIEW_W / 2 - 330;
     rows.forEach((row, i) => {
       ctx.fillStyle = order[i] === player ? PALETTE.accent : PALETTE.text;
-      ctx.fillText(row, x0, 262 + i * 33);
+      ctx.fillText(row, x0, 282 + i * 30);
     });
     ctx.textAlign = 'center';
     const pulse = 0.65 + 0.35 * Math.sin(view.now * 4);
     ctx.globalAlpha = pulse;
     ctx.fillStyle = '#fff';
     ctx.font = `bold 24px ${FONT}`;
-    ctx.fillText('PRESS R TO RACE AGAIN', VIEW_W / 2, 470);
+    ctx.fillText('PRESS R TO RACE AGAIN', VIEW_W / 2, 556);
     ctx.globalAlpha = 1;
   }
 
@@ -599,9 +731,9 @@ export function createRenderer(canvas, world, seed) {
     // Particles.
     for (const p of s.particles) {
       const a = Math.max(0, p.life / p.max);
-      ctx.fillStyle = p.kind === 'spark' ? `rgba(255,210,63,${a})` : p.kind === 'flame' ? `rgba(255,122,26,${a})` : `rgba(214,196,150,${a * 0.55})`;
+      ctx.fillStyle = p.kind === 'spark' ? `rgba(255,210,63,${a})` : p.kind === 'flame' ? `rgba(255,122,26,${a})` : p.kind === 'smoke' ? `rgba(228,228,232,${a * 0.55})` : p.kind === 'wind' ? `rgba(255,255,255,${a * 0.7})` : `rgba(214,196,150,${a * 0.55})`;
       ctx.beginPath();
-      ctx.arc(p.x, p.y, p.size * (p.kind === 'spark' ? a : 1.6 - a), 0, Math.PI * 2);
+      ctx.arc(p.x, p.y, p.size * (p.kind === 'spark' ? a : p.kind === 'smoke' ? (2 - a) : 1.6 - a), 0, Math.PI * 2);
       ctx.fill();
     }
     // Cars, back to front.
@@ -634,6 +766,7 @@ export function createRenderer(canvas, world, seed) {
     }
 
     if (screen === SCREEN_TITLE) drawTitle(view);
+    else if (screen === SCREEN_SELECT) drawSelect(view);
     else if (screen === SCREEN_COUNT) drawCount(view);
     else if (screen === SCREEN_PLAY) drawHUD(view);
     else if (screen === SCREEN_PAUSED) { drawHUD(view); drawPaused(); }

@@ -1,7 +1,8 @@
-// The race itself: four cars, arcade physics, AI rivals, laps and timing, skid marks,
-// dust and sparks. Everything advances in fixed STEP slices; nothing here reads the
-// clock, so a staged scene plays back exactly the same way every time.
+// The race itself: eight cars, arcade physics, AI rivals, laps and timing, skid marks,
+// drift smoke, slipstream, dust and sparks. Everything advances in fixed STEP slices;
+// nothing here reads the clock, so a staged scene plays back exactly the same way every time.
 import { BOOST, BOOST_PADS, CAR, CARS, HALF_WIDTH, LAPS, SAMPLES, STEP, WORLD } from './config.js';
+import { TRACKS } from './tracks.js';
 import { createTrack } from './track.js';
 import { createRandom } from './random.js';
 
@@ -58,17 +59,22 @@ function makeCar(def, track, gridIndex, random) {
     maxSpeed: def.maxSpeed ?? CAR.maxSpeed,
     accel: def.accel ?? CAR.accel,
     gripTrack: def.grip ?? CAR.gripTrack,
+    /** tucked in another car's wake this step: slipstream */
+    drafting: false,
   };
 }
 
-export function createWorld(seed) {
+export function createWorld(seed, trackIndex = 0) {
   const random = createRandom(seed);
-  const track = createTrack();
+  const trackDef = TRACKS[trackIndex] ?? TRACKS[0];
+  const track = createTrack(trackDef.points);
   const cars = CARS.map((def, i) => makeCar(def, track, i, random));
   /** Boost pads as distances along the lap, from the config fractions. */
   const pads = BOOST_PADS.map((f) => f * track.length);
   const state = {
     track,
+    trackDef,
+    trackIndex,
     cars,
     pads,
     time: 0,
@@ -144,6 +150,19 @@ export function createWorld(seed) {
     const offTrack = near.dist > HALF_WIDTH - 4;
     car.offTrack = offTrack;
 
+    // Slipstream: tucked right behind another car, the air lets go — a little
+    // more top speed and pull, with wind streaks to show it.
+    let drafting = false;
+    for (const other of state.cars) {
+      if (other === car) continue;
+      const dx = other.x - car.x;
+      const dy = other.y - car.y;
+      const ahead = dx * Math.cos(car.angle) + dy * Math.sin(car.angle);
+      const side = Math.abs(-dx * Math.sin(car.angle) + dy * Math.cos(car.angle));
+      if (ahead > 12 && ahead < 110 && side < 26) { drafting = true; break; }
+    }
+    car.drafting = drafting;
+
     const speed = Math.hypot(car.vx, car.vy);
     car.speed = speed;
     const fwdX = Math.cos(car.angle);
@@ -160,7 +179,7 @@ export function createWorld(seed) {
     // Throttle, brake, reverse — and nitro, which burns the meter for speed.
     car.boosting = !!input.boost && car.boost > 0;
     let accel = 0;
-    if (input.throttle > 0) accel = car.accel * (offTrack ? 0.55 : 1) * (car.boosting ? BOOST.accelMul : 1);
+    if (input.throttle > 0) accel = car.accel * (offTrack ? 0.55 : 1) * (car.boosting ? BOOST.accelMul : 1) * (drafting ? 1.08 : 1);
     else if (input.throttle < 0) {
       accel = fwdSpeed > 12 ? -CAR.brake : -CAR.reverseAccel;
     }
@@ -194,7 +213,7 @@ export function createWorld(seed) {
     const keptLat = nl * Math.max(0, 1 - grip * dt);
     const drag = offTrack ? CAR.dragGrass : CAR.dragTrack;
     let keptFwd = nf * Math.max(0, 1 - drag * dt);
-    const cap = offTrack ? CAR.grassMax : (car.boosting ? car.maxSpeed * BOOST.speedMul : car.maxSpeed);
+    const cap = offTrack ? CAR.grassMax : (car.boosting ? car.maxSpeed * BOOST.speedMul : car.maxSpeed) * (drafting ? 1.04 : 1);
     if (keptFwd > cap) keptFwd = cap;
     if (keptFwd < -CAR.reverseMax) keptFwd = -CAR.reverseMax;
     car.vx = nx * keptFwd - ny * keptLat;
@@ -222,6 +241,15 @@ export function createWorld(seed) {
         state.skids.push({ x1: px - nx * rear + -ny * side * 8, y1: py - ny * rear + nx * side * 8, x2: wx, y2: wy, a: offTrack ? 0.12 : 0.34 });
       }
       if (state.skids.length > 500) state.skids.splice(0, state.skids.length - 500);
+    }
+    // Drift smoke: sliding hard on tarmac pours white smoke off the rear tyres,
+    // so a drift reads without sound.
+    if (car.slip > 130 && speed > 200 && !offTrack) {
+      state.particles.push({ x: car.x - nx * 14 + (Math.random() - 0.5) * 10, y: car.y - ny * 14 + (Math.random() - 0.5) * 10, vx: -car.vx * 0.05, vy: -car.vy * 0.05, life: 0.9, max: 0.9, size: 8 + Math.random() * 7, kind: 'smoke' });
+    }
+    // Slipstream streaks: thin wind lines past a car in the tow.
+    if (drafting && speed > 300 && Math.random() < 0.5) {
+      state.particles.push({ x: car.x + (Math.random() - 0.5) * 30, y: car.y + (Math.random() - 0.5) * 30, vx: -car.vx * 0.3, vy: -car.vy * 0.3, life: 0.22, max: 0.22, size: 3, kind: 'wind' });
     }
     if (offTrack && speed > 120 && Math.random() < 0.35) {
       state.particles.push({ x: car.x - nx * 14, y: car.y - ny * 14, vx: -car.vx * 0.08, vy: -car.vy * 0.08, life: 0.7, max: 0.7, size: 5 + Math.random() * 5, kind: 'dust' });
@@ -316,5 +344,5 @@ export function createWorld(seed) {
     return order().indexOf(car) + 1;
   }
 
-  return { state, track, reset, step, order, positionOf, aiInput: driveAI, STEP };
+  return { state, track, trackDef, trackIndex, reset, step, order, positionOf, aiInput: driveAI, STEP };
 }

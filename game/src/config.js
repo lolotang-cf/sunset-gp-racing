@@ -11,26 +11,6 @@ export const LAPS = 3;
 /** Track ribbon half-width, in world pixels. */
 export const HALF_WIDTH = 58;
 
-/**
- * The circuit's control points (closed Catmull-Rom loop). Start/finish sits on the
- * bottom straight, heading east; the loop runs clockwise with a hairpin at the left,
- * a fast sweeper top-right and an S through the top.
- */
-export const TRACK_POINTS = [
-  [962, 1570],
-  [1762, 1538],
-  [2322, 1330],
-  [2562, 946],
-  [2466, 530],
-  [2114, 242],
-  [1570, 130],
-  [1058, 162],
-  [578, 258],
-  [226, 530],
-  [98, 978],
-  [258, 1410],
-];
-
 /** How many samples the centreline is cut into. */
 export const SAMPLES = 1600;
 
@@ -65,6 +45,8 @@ export const CARS = [
   { name: 'VIOLET', color: '#9b6bff', dark: '#6a3fd1', number: 44, skill: 0.975, player: false, shape: 'dart', maxSpeed: 515, accel: 580, grip: 7.5 },
   { name: 'ROSE', color: '#ff5d8f', dark: '#c22a5e', number: 27, skill: 0.99, player: false, shape: 'wing', maxSpeed: 545, accel: 500, grip: 6.5 },
   { name: 'EMBER', color: '#ff7a1a', dark: '#c2510a', number: 88, skill: 0.97, player: false, shape: 'box', maxSpeed: 500, accel: 600, grip: 7.0 },
+  { name: 'NOVA', color: '#22d3ee', dark: '#0e7490', number: 5, skill: 0.98, player: false, shape: 'dart', maxSpeed: 535, accel: 520, grip: 7.0 },
+  { name: 'ORCA', color: '#f4f2ea', dark: '#9aa0aa', number: 31, skill: 0.985, player: false, shape: 'wing', maxSpeed: 510, accel: 560, grip: 8.0 },
 ];
 
 /** Nitro boost: pads on the track refill the meter; hold Shift / B to burn it. */
@@ -85,30 +67,6 @@ export const BOOST = {
 
 /** Boost pads, as fractions of the lap distance (straights, after corners). */
 export const BOOST_PADS = [0.16, 0.44, 0.66, 0.88];
-
-export const PALETTE = {
-  grassA: '#5aa844',
-  grassB: '#529c3e',
-  grassDark: '#478a36',
-  asphalt: '#3c414d',
-  asphaltEdge: '#2e323d',
-  line: '#e8e6da',
-  kerbRed: '#e5484d',
-  kerbWhite: '#f4f2ea',
-  tree: '#2f7d32',
-  treeLight: '#43a047',
-  tire: '#22242a',
-  sand: '#d9c48a',
-  water: '#3d7ea6',
-  waterLight: '#5aa3cc',
-  boost: '#22d3ee',
-  boostHot: '#f0abfc',
-  panel: 'rgba(12, 16, 24, 0.72)',
-  panelEdge: 'rgba(255, 255, 255, 0.16)',
-  text: '#f5f2e8',
-  muted: '#b9c0c9',
-  accent: '#ffd23f',
-};
 
 export const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 

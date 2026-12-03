@@ -3,9 +3,11 @@
 // its ES modules, no library and no network request), and the program hands it in.
 // It copies game/ and screenshots/ from beside this file to /output and writes
 // /output/dossier.json, the summary the judge reads, with the vendored make.fun
-// library. A top-down 2D arcade racer: six cars, three laps of the Amber Circuit,
-// checkpoints, nitro boost pads, a live minimap and synthesised engine sound, with a title
-// screen, countdown, pause and results. Put your 3 or 4 PNG or JPEG screenshots in
+// library. A top-down 2D arcade racer: eight cars, two circuits that play differently
+// (Amber Circuit by day, Harbour Night under floodlights), three laps,
+// checkpoints, nitro boost pads, slipstream, drift smoke, target-time medals,
+// a live minimap and synthesised engine sound, with a title screen, circuit
+// select, countdown, pause and results. Put your 3 or 4 PNG or JPEG screenshots in
 // screenshots/ (the first by name is the cover) and run it.
 //
 // Serve it locally with `node serve.ts`, then open http://localhost:8080.
