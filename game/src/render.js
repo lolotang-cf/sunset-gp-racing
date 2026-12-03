@@ -1,7 +1,7 @@
 // Everything the eye sees: a pre-rendered static backdrop (grass, track, kerbs,
 // trees, grandstand, gantry) painted once, then cars, skid marks, particles, the
 // HUD, the minimap and the screens, painted every frame.
-import { CAR, FONT, HALF_WIDTH, LAPS, PALETTE, SAMPLES, WORLD } from './config.js';
+import { BOOST, BOOST_PADS, CAR, FONT, HALF_WIDTH, LAPS, PALETTE, SAMPLES, WORLD } from './config.js';
 import { createRandom } from './random.js';
 
 export const SCREEN_TITLE = 'title';
@@ -71,6 +71,28 @@ export function createRenderer(canvas, world, seed) {
     b.strokeStyle = 'rgba(0,0,0,0.10)';
     b.lineWidth = HALF_WIDTH * 2 - 26;
     b.stroke();
+    // Boost pads: glowing cyan strips across the ribbon, chevrons pointing the way.
+    for (const f of BOOST_PADS) {
+      const d = f * track.length;
+      const p = track.pointAt(d);
+      const t = track.tangentAt(d);
+      b.save();
+      b.translate(p[0], p[1]);
+      b.rotate(Math.atan2(t[1], t[0]));
+      b.fillStyle = 'rgba(34,211,238,0.55)';
+      b.fillRect(-14, -HALF_WIDTH + 6, 28, HALF_WIDTH * 2 - 12);
+      b.fillStyle = 'rgba(255,255,255,0.95)';
+      for (const cx of [-6, 2]) {
+        b.beginPath();
+        b.moveTo(cx, -18);
+        b.lineTo(cx + 8, 0);
+        b.lineTo(cx, 18);
+        b.lineTo(cx + 4, 0);
+        b.closePath();
+        b.fill();
+      }
+      b.restore();
+    }
     // Kerbs on the corners: red/white blocks along both edges.
     for (let i = 0; i < SAMPLES; i += 3) {
       if (track.curvature[i] < 0.0016) continue;
@@ -189,6 +211,19 @@ export function createRenderer(canvas, world, seed) {
       b.fillStyle = ['#e5484d', '#f4f2ea', '#3f8cff', '#ffd23f'][i % 4];
       b.fillRect(1016 + i * 38, 1294, 28, 38);
     }
+    // Crowd dots packed into the stand.
+    for (let i = 0; i < 90; i += 1) {
+      b.fillStyle = ['#e5484d', '#f4f2ea', '#3f8cff', '#ffd23f', '#37c978', '#9b6bff'][Math.floor(rnd() * 6)];
+      b.fillRect(1014 + rnd() * 532, 1336 + rnd() * 30, 5, 5);
+    }
+    // Infield lake, kept well clear of the ribbon.
+    const pond = { x: 1900, y: 640, rx: 135, ry: 88 };
+    if (track.nearest(pond.x, pond.y).dist > HALF_WIDTH + 180) {
+      b.fillStyle = PALETTE.water;
+      b.beginPath(); b.ellipse(pond.x, pond.y, pond.rx, pond.ry, 0, 0, Math.PI * 2); b.fill();
+      b.fillStyle = PALETTE.waterLight;
+      b.beginPath(); b.ellipse(pond.x - 28, pond.y - 18, pond.rx * 0.55, pond.ry * 0.5, 0, 0, Math.PI * 2); b.fill();
+    }
     b.fillStyle = 'rgba(255,255,255,0.85)';
     b.font = `bold 24px ${FONT}`;
     b.textAlign = 'center';
@@ -218,13 +253,47 @@ export function createRenderer(canvas, world, seed) {
       roundRect(ctx, wx - 5, wy - 3, 10, 6, 2);
       ctx.fill();
     }
-    // Body.
+    // Body: each driver's silhouette reads apart — a dart nose, a rear wing,
+    // or a square touring roof — so cars are told apart by shape, not just colour.
     const grad = ctx.createLinearGradient(0, -CAR.width / 2, 0, CAR.width / 2);
     grad.addColorStop(0, c.def.color);
     grad.addColorStop(1, c.def.dark);
     ctx.fillStyle = grad;
     roundRect(ctx, -CAR.length / 2, -CAR.width / 2, CAR.length, CAR.width, 7);
     ctx.fill();
+    if (c.def.shape === 'dart') {
+      ctx.fillStyle = c.def.color;
+      ctx.beginPath();
+      ctx.moveTo(CAR.length / 2 - 2, -6);
+      ctx.lineTo(CAR.length / 2 + 7, 0);
+      ctx.lineTo(CAR.length / 2 - 2, 6);
+      ctx.closePath();
+      ctx.fill();
+    } else if (c.def.shape === 'wing') {
+      ctx.fillStyle = c.def.dark;
+      ctx.fillRect(-CAR.length / 2 - 4, -CAR.width / 2 - 2, 5, CAR.width + 4);
+    } else {
+      ctx.fillStyle = 'rgba(16,20,28,0.85)';
+      roundRect(ctx, -8, -6, 12, 12, 3);
+      ctx.fill();
+    }
+    // Nitro flame streaming off the exhaust while boosting.
+    if (c.boosting) {
+      ctx.fillStyle = '#ff7a1a';
+      ctx.beginPath();
+      ctx.moveTo(-CAR.length / 2 - 2, -7);
+      ctx.lineTo(-CAR.length / 2 - 17, 0);
+      ctx.lineTo(-CAR.length / 2 - 2, 7);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#ffd23f';
+      ctx.beginPath();
+      ctx.moveTo(-CAR.length / 2 - 2, -4);
+      ctx.lineTo(-CAR.length / 2 - 11, 0);
+      ctx.lineTo(-CAR.length / 2 - 2, 4);
+      ctx.closePath();
+      ctx.fill();
+    }
     // Nose stripe and windshield.
     ctx.fillStyle = 'rgba(255,255,255,0.85)';
     ctx.fillRect(-2, -3, CAR.length / 2 - 2, 6);
@@ -304,7 +373,7 @@ export function createRenderer(canvas, world, seed) {
     const s = world.state;
     const player = s.cars[0];
     const pos = world.positionOf(player);
-    const speedKmh = Math.round(Math.min(Math.abs(player.speed), CAR.maxSpeed) * 0.36);
+    const speedKmh = Math.round(Math.min(Math.abs(player.speed), player.maxSpeed) * 0.36);
     ctx.textBaseline = 'alphabetic';
     // Lap + position, top left.
     panel(18, 16, 238, 86);
@@ -321,7 +390,19 @@ export function createRenderer(canvas, world, seed) {
     ctx.fillText(`P${pos}`, 240, 76);
     ctx.fillStyle = PALETTE.muted;
     ctx.font = `600 12px ${FONT}`;
-    ctx.fillText('of 4', 240, 94);
+    ctx.fillText(`of ${s.cars.length}`, 240, 94);
+    // Nitro meter, under the lap panel.
+    panel(18, 110, 238, 34);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = player.boost >= BOOST.max - 1 ? PALETTE.accent : PALETTE.muted;
+    ctx.font = `bold 13px ${FONT}`;
+    ctx.fillText('NITRO', 34, 132);
+    ctx.fillStyle = 'rgba(255,255,255,0.14)';
+    roundRect(ctx, 96, 120, 144, 14, 7);
+    ctx.fill();
+    ctx.fillStyle = player.boosting ? '#ff7a1a' : PALETTE.boost;
+    roundRect(ctx, 96, 120, Math.max(4, (144 * player.boost) / BOOST.max), 14, 7);
+    ctx.fill();
     // Race time, top centre.
     panel(VIEW_W / 2 - 95, 16, 190, 56);
     ctx.textAlign = 'center';
@@ -364,9 +445,9 @@ export function createRenderer(canvas, world, seed) {
       ctx.textAlign = 'left';
       ctx.fillStyle = 'rgba(245,242,232,0.85)';
       ctx.font = `600 14px ${FONT}`;
-      ctx.fillText('↑ / W accelerate    ↓ / S brake    ← → steer    P pause    R restart    M sound', 20, VIEW_H - 18);
+      ctx.fillText('↑ / W accelerate    ↓ / S brake    ← → steer    SHIFT nitro    P pause    R restart    M sound', 20, VIEW_H - 18);
     }
-    drawMinimap(VIEW_W - 228, VIEW_H - 168, 210, 140, s.cars, player);
+    if (!view.close) drawMinimap(VIEW_W - 228, VIEW_H - 168, 210, 140, s.cars, player);
   }
 
   function drawTitle(view) {
@@ -378,11 +459,11 @@ export function createRenderer(canvas, world, seed) {
     ctx.fillText('SUNSET GP', VIEW_W / 2, 250);
     ctx.fillStyle = PALETTE.text;
     ctx.font = `600 26px ${FONT}`;
-    ctx.fillText('AMBER CIRCUIT  •  3 LAPS  •  4 CARS', VIEW_W / 2, 296);
+    ctx.fillText('AMBER CIRCUIT  •  3 LAPS  •  6 CARS  •  NITRO BOOST', VIEW_W / 2, 296);
     ctx.fillStyle = PALETTE.muted;
     ctx.font = `400 17px ${FONT}`;
-    ctx.fillText('Out-drive three rivals around the Amber Circuit. Hit every checkpoint —', VIEW_W / 2, 350);
-    ctx.fillText('cut a corner and the lap does not count.', VIEW_W / 2, 374);
+    ctx.fillText('Out-drive five rivals around the Amber Circuit. Cross the glowing boost pads,', VIEW_W / 2, 350);
+    ctx.fillText('hold SHIFT to burn nitro, and hit every checkpoint — cut a corner and the lap does not count.', VIEW_W / 2, 374);
     const pulse = 0.65 + 0.35 * Math.sin(view.now * 4);
     ctx.globalAlpha = pulse;
     ctx.fillStyle = '#fff';
@@ -448,7 +529,7 @@ export function createRenderer(canvas, world, seed) {
     const x0 = VIEW_W / 2 - 330;
     rows.forEach((row, i) => {
       ctx.fillStyle = order[i] === player ? PALETTE.accent : PALETTE.text;
-      ctx.fillText(row, x0, 270 + i * 36);
+      ctx.fillText(row, x0, 262 + i * 33);
     });
     ctx.textAlign = 'center';
     const pulse = 0.65 + 0.35 * Math.sin(view.now * 4);
@@ -481,8 +562,20 @@ export function createRenderer(canvas, world, seed) {
       ctx.translate(VIEW_W / 2, VIEW_H / 2);
       ctx.scale(scale, scale);
       ctx.translate(-(minX + maxX) / 2, -(minY + maxY) / 2);
+    } else if (view.close) {
+      // Close-up chase camera for staged shots: big cars, visible battles.
+      const zoom = 1.55;
+      const hw = VIEW_W / 2 / zoom;
+      const hh = VIEW_H / 2 / zoom;
+      const lookX = player.x + Math.cos(player.angle) * 30;
+      const lookY = player.y + Math.sin(player.angle) * 30;
+      const cx = WORLD.width <= hw * 2 ? WORLD.width / 2 : Math.max(hw, Math.min(WORLD.width - hw, lookX));
+      const cy = WORLD.height <= hh * 2 ? WORLD.height / 2 : Math.max(hh, Math.min(WORLD.height - hh, lookY));
+      ctx.translate(VIEW_W / 2, VIEW_H / 2);
+      ctx.scale(zoom, zoom);
+      ctx.translate(-cx, -cy);
     } else {
-      const speedRatio = Math.min(1, player.speed / CAR.maxSpeed);
+      const speedRatio = Math.min(1, player.speed / player.maxSpeed);
       const zoom = 1.02 - speedRatio * 0.16;
       const hw = VIEW_W / 2 / zoom;
       const hh = VIEW_H / 2 / zoom;
@@ -506,7 +599,7 @@ export function createRenderer(canvas, world, seed) {
     // Particles.
     for (const p of s.particles) {
       const a = Math.max(0, p.life / p.max);
-      ctx.fillStyle = p.kind === 'spark' ? `rgba(255,210,63,${a})` : `rgba(214,196,150,${a * 0.55})`;
+      ctx.fillStyle = p.kind === 'spark' ? `rgba(255,210,63,${a})` : p.kind === 'flame' ? `rgba(255,122,26,${a})` : `rgba(214,196,150,${a * 0.55})`;
       ctx.beginPath();
       ctx.arc(p.x, p.y, p.size * (p.kind === 'spark' ? a : 1.6 - a), 0, Math.PI * 2);
       ctx.fill();
@@ -515,6 +608,30 @@ export function createRenderer(canvas, world, seed) {
     const sorted = [...s.cars].sort((a, b) => a.y - b.y);
     for (const c of sorted) drawCar(c, c === player);
     ctx.restore();
+
+    // Speed you can see: streaks at the frame's edges once the player is really
+    // moving, stronger the faster it goes (and while boosting).
+    if (screen === SCREEN_PLAY) {
+      const ratio = Math.min(1, Math.max(0, (player.speed - 430) / 220));
+      if (ratio > 0) {
+        ctx.save();
+        ctx.globalAlpha = ratio * 0.4;
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2;
+        const cx = VIEW_W / 2;
+        const cy = VIEW_H / 2;
+        for (let i = 0; i < 14; i += 1) {
+          const a = (i / 14) * Math.PI * 2 + player.angle * 0.05;
+          const r0 = 330 + (i % 3) * 45;
+          const r1 = r0 + 55 + ratio * 65;
+          ctx.beginPath();
+          ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
+          ctx.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+    }
 
     if (screen === SCREEN_TITLE) drawTitle(view);
     else if (screen === SCREEN_COUNT) drawCount(view);

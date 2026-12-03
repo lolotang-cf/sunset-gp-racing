@@ -1,6 +1,6 @@
-// Keyboard and mouse: arrows or WASD to drive, Space/Enter/click to confirm,
-// P or Escape to pause, R to restart, M to mute. The same shape serves the live
-// game and the staged screenshot scenes.
+// Keyboard and mouse: arrows or WASD to drive, Shift or B for nitro, Space/Enter/click
+// to confirm, P or Escape to pause, R to restart, M to mute. The same shape serves
+// the live game and the staged screenshot scenes.
 export const ACTION_CONFIRM = 1;
 export const ACTION_PAUSE = 2;
 export const ACTION_RESTART = 4;
@@ -11,6 +11,7 @@ const KEYS = {
   ArrowDown: 'down', KeyS: 'down',
   ArrowLeft: 'left', KeyA: 'left',
   ArrowRight: 'right', KeyD: 'right',
+  ShiftLeft: 'boost', ShiftRight: 'boost', KeyB: 'boost',
   Space: 'confirm', Enter: 'confirm',
   KeyP: 'pause', Escape: 'pause',
   KeyR: 'restart',
@@ -18,7 +19,7 @@ const KEYS = {
 };
 
 export function createInput(canvas) {
-  const held = { up: false, down: false, left: false, right: false };
+  const held = { up: false, down: false, left: false, right: false, boost: false };
   let actions = 0;
   let pointerDown = false;
 
@@ -51,11 +52,11 @@ export function createInput(canvas) {
   canvas.addEventListener('pointerdown', onPointerDown);
 
   return {
-    /** { steer: -1..1, throttle: -1 | 0 | 1 } for this frame. */
+    /** { steer: -1..1, throttle: -1 | 0 | 1, boost: boolean } for this frame. */
     drive() {
       const steer = (held.right ? 1 : 0) - (held.left ? 1 : 0);
       const throttle = (held.up ? 1 : 0) - (held.down ? 1 : 0);
-      return { steer, throttle };
+      return { steer, throttle, boost: held.boost };
     },
     takeActions() {
       const taken = actions;

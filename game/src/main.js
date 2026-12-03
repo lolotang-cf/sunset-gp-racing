@@ -53,6 +53,7 @@ function runShot(name) {
   function paint() {
     renderer.draw({
       overview: staged.overview,
+      close: staged.close,
       bestLap: staged.bestLap,
       flash: null,
       flashUntil: 0,

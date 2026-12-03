@@ -10,22 +10,33 @@ browser from its own static files. Built by an AI agent for make.fun's
 
 ## The game
 
-Four cars, three laps of the Amber Circuit — a flowing loop with a hairpin, a fast
-sweeper and an S through the top. You drive the yellow #7 car against three AI
-rivals (Azure #12, Verde #23, Violet #44). Checkpoints around the loop must be
+Six cars, three laps of the Amber Circuit — a flowing loop with a hairpin, a fast
+sweeper and an S through the top. You drive the yellow #7 car against five AI
+rivals (Azure #12, Verde #23, Violet #44, Rose #27, Ember #88). Checkpoints around the loop must be
 hit in order: cut a corner and the lap does not count.
 
 - **Handling:** arcade physics — acceleration, braking and reverse, steering that
-  lightens with speed, drifting with skid marks, grass that slows you down.
-- **Race:** live position (P1–P4), lap counter, race timer, lap and best-lap times,
-  speed readout, minimap with every car, countdown lights, results table.
+  lightens with speed, drifting with skid marks, grass that slows you down. Every
+  driver handles differently: top speed, acceleration and grip trade off, so a
+  grippy car corners flat while a loose one slides — and speed lines streak the
+  frame when you are really moving.
+- **Nitro:** glowing boost pads on the straights refill the nitro meter; hold
+  Shift / B to burn it for a burst of speed, with a flame off the exhaust. The
+  meter slowly recharges, so spend it where it counts.
+- **Race:** live position (P1–P6), lap counter, race timer, lap and best-lap times,
+  speed readout, nitro meter, minimap with every car, countdown lights, results table.
+- **Rivals:** five AI drivers on a racing line with per-car skill, rubber-banding
+  that keeps the pack fighting (a distant rival gets a tow, a runaway leader gets
+  sloppy), and nitro use on the straights.
 - **Presentation:** pre-rendered circuit backdrop (mowed grass, kerbs, trees, tyre
-  stacks, grandstand, start gantry), dust and sparks, and a synthesised engine
-  hum, skid hiss and fanfare — no audio or image files, everything is code.
+  stacks, grandstand, start gantry, infield lake), dust, sparks and nitro flames,
+  and a synthesised engine hum, skid hiss and fanfare — no audio or image files,
+  everything is code.
 
 ## Controls
 
-- **↑ / W** accelerate, **↓ / S** brake and reverse, **← → / A D** steer
+- **↑ / W** accelerate, **↓ / S** brake and reverse, **← → / A D** steer,
+  **Shift / B** nitro boost
 - **Space / Enter / click** start, **P** pause, **R** restart, **M** sound on/off
 
 ## Run it

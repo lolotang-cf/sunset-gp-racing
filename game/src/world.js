@@ -1,7 +1,7 @@
 // The race itself: four cars, arcade physics, AI rivals, laps and timing, skid marks,
 // dust and sparks. Everything advances in fixed STEP slices; nothing here reads the
 // clock, so a staged scene plays back exactly the same way every time.
-import { CAR, CARS, HALF_WIDTH, LAPS, SAMPLES, STEP, WORLD } from './config.js';
+import { BOOST, BOOST_PADS, CAR, CARS, HALF_WIDTH, LAPS, SAMPLES, STEP, WORLD } from './config.js';
 import { createTrack } from './track.js';
 import { createRandom } from './random.js';
 
@@ -51,6 +51,13 @@ function makeCar(def, track, gridIndex, random) {
     speed: 0,
     wobble: random() * TWO_PI,
     skill: def.skill,
+    /** nitro meter 0..100; the player starts with enough for one early burst */
+    boost: 45,
+    boosting: false,
+    /** per-driver handling: top speed, acceleration and grip from the roster */
+    maxSpeed: def.maxSpeed ?? CAR.maxSpeed,
+    accel: def.accel ?? CAR.accel,
+    gripTrack: def.grip ?? CAR.gripTrack,
   };
 }
 
@@ -58,9 +65,12 @@ export function createWorld(seed) {
   const random = createRandom(seed);
   const track = createTrack();
   const cars = CARS.map((def, i) => makeCar(def, track, i, random));
+  /** Boost pads as distances along the lap, from the config fractions. */
+  const pads = BOOST_PADS.map((f) => f * track.length);
   const state = {
     track,
     cars,
+    pads,
     time: 0,
     lap: 1,
     finished: false,
@@ -94,21 +104,32 @@ export function createWorld(seed) {
     const diff = angleDiff(want, car.angle);
     const curv = track.curvatureAt(car.s + 130);
     let targetSpeed = (600 - curv * 14000) * car.skill;
-    targetSpeed = Math.max(230, Math.min(545, targetSpeed));
+    targetSpeed = Math.max(230, Math.min(car.maxSpeed, targetSpeed));
     // Rubber band: keep the pack honest without deciding the race for the player.
-    const player = state.cars[0];
-    if (!car.def.player && player) {
-      const gap = player.s - car.s;
-      if (gap > 500) targetSpeed *= 1.04;
-      else if (gap < -500) targetSpeed *= 0.96;
+    // A car with a big gap to the one ahead gets a tow; a runaway leader is reined
+    // in — and a leader with a big cushion gets sloppy, so the pack bunches back
+    // up for a fight. Symmetric: it applies to whoever is driving, rivals and the
+    // AI-driven player in staged shots alike.
+    const ranked = order();
+    const myRank = ranked.indexOf(car);
+    if (myRank > 0) {
+      const ahead = ranked[myRank - 1];
+      if (ahead.s - car.s > 400) targetSpeed *= 1.06;
+    } else if (ranked.length > 1 && car.s - ranked[1].s > 400) {
+      targetSpeed *= 0.94;
     }
+    if (ranked[0] === car && ranked.length > 1 && car.s - ranked[1].s > 600) {
+      targetSpeed *= 0.97;
+    }
+    // Nitro: burn it on a straight when the meter is worth spending.
+    const boost = car.boost > 65 && track.curvatureAt(car.s + 200) < 0.0012;
     // A touch of human wobble so rivals do not look glued to a rail.
     car.wobble += dt * 1.7;
     const steer = Math.max(-1, Math.min(1, diff * 2.4 + Math.sin(car.wobble) * 0.05));
     let throttle = 0;
     if (car.speed < targetSpeed) throttle = 1;
     else if (car.speed > targetSpeed + 26) throttle = -1;
-    return { steer, throttle };
+    return { steer, throttle, boost };
   }
 
   function stepCar(car, input, dt) {
@@ -131,16 +152,33 @@ export function createWorld(seed) {
     const latSpeed = -car.vx * fwdY + car.vy * fwdX;
 
     // Steering: full lock at low speed, less as the car goes faster.
-    const steerAuthority = 1 - 0.45 * Math.min(1, Math.max(0, fwdSpeed) / CAR.maxSpeed);
+    const steerAuthority = 1 - 0.45 * Math.min(1, Math.max(0, fwdSpeed) / car.maxSpeed);
     car.steer = input.steer;
     car.angle += input.steer * CAR.steerRate * steerAuthority * Math.min(1, Math.max(0, fwdSpeed) / 160 + 0.25) * dt;
     if (fwdSpeed < -4) car.angle -= input.steer * CAR.steerRate * 0.4 * dt;
 
-    // Throttle, brake, reverse.
+    // Throttle, brake, reverse — and nitro, which burns the meter for speed.
+    car.boosting = !!input.boost && car.boost > 0;
     let accel = 0;
-    if (input.throttle > 0) accel = CAR.accel * (offTrack ? 0.55 : 1);
+    if (input.throttle > 0) accel = car.accel * (offTrack ? 0.55 : 1) * (car.boosting ? BOOST.accelMul : 1);
     else if (input.throttle < 0) {
       accel = fwdSpeed > 12 ? -CAR.brake : -CAR.reverseAccel;
+    }
+    if (car.boosting) car.boost = Math.max(0, car.boost - BOOST.drain * dt);
+    else car.boost = Math.min(BOOST.max, car.boost + BOOST.recharge * dt);
+    // Boost pads: crossing one refills the meter with a flash of sparks.
+    const moved = car.s - prevS;
+    if (moved > 0) {
+      for (const d of pads) {
+        const fwd = ((d - prevS) % track.length + track.length) % track.length;
+        if (fwd <= moved) {
+          car.boost = Math.min(BOOST.max, car.boost + BOOST.padGain);
+          for (let k = 0; k < 6; k += 1) {
+            state.particles.push({ x: car.x + (k - 2.5) * 8, y: car.y + (k % 2 === 0 ? -12 : 12), vx: 0, vy: 0, life: 0.35, max: 0.35, size: 6, kind: 'spark' });
+          }
+          break;
+        }
+      }
     }
     const nx = Math.cos(car.angle);
     const ny = Math.sin(car.angle);
@@ -148,14 +186,15 @@ export function createWorld(seed) {
     car.vy += ny * accel * dt;
 
     // Split the velocity along the car, bleed the sideways part away (the drift),
-    // then put it back together: that is the whole handling model.
+    // then put it back together: that is the whole handling model. Grip is the
+    // car's own: a grippy car holds the line, a loose one slides.
     const nf = car.vx * nx + car.vy * ny;
     const nl = -car.vx * ny + car.vy * nx;
-    const grip = offTrack ? CAR.gripGrass : CAR.gripTrack;
+    const grip = offTrack ? CAR.gripGrass : car.gripTrack;
     const keptLat = nl * Math.max(0, 1 - grip * dt);
     const drag = offTrack ? CAR.dragGrass : CAR.dragTrack;
     let keptFwd = nf * Math.max(0, 1 - drag * dt);
-    const cap = offTrack ? CAR.grassMax : CAR.maxSpeed;
+    const cap = offTrack ? CAR.grassMax : (car.boosting ? car.maxSpeed * BOOST.speedMul : car.maxSpeed);
     if (keptFwd > cap) keptFwd = cap;
     if (keptFwd < -CAR.reverseMax) keptFwd = -CAR.reverseMax;
     car.vx = nx * keptFwd - ny * keptLat;
@@ -186,6 +225,10 @@ export function createWorld(seed) {
     }
     if (offTrack && speed > 120 && Math.random() < 0.35) {
       state.particles.push({ x: car.x - nx * 14, y: car.y - ny * 14, vx: -car.vx * 0.08, vy: -car.vy * 0.08, life: 0.7, max: 0.7, size: 5 + Math.random() * 5, kind: 'dust' });
+    }
+    // Nitro flame: hot particles streaming off the exhaust while boosting.
+    if (car.boosting && speed > 150) {
+      state.particles.push({ x: car.x - nx * 20, y: car.y - ny * 20, vx: -car.vx * 0.15, vy: -car.vy * 0.15, life: 0.28, max: 0.28, size: 7 + Math.random() * 4, kind: 'flame' });
     }
   }
 
